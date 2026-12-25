@@ -276,22 +276,45 @@ const purunyan = new Image();
 purunyan.src = "purunyan.png";
 
 // ---------- sound ----------
-let audio = null;
+let audio = null, masterGain = null;
+function ensureAudio() {
+  if (!audio) {
+    audio = new (window.AudioContext || window.webkitAudioContext)();
+    const comp = audio.createDynamicsCompressor();
+    comp.threshold.value = -18; comp.ratio.value = 6;
+    masterGain = audio.createGain();
+    masterGain.gain.value = 0.95;
+    masterGain.connect(comp).connect(audio.destination);
+  }
+  if (audio.state === "suspended") audio.resume();
+  return audio;
+}
+// unlock audio on the very first touch anywhere (iOS requirement)
+document.addEventListener("pointerdown", () => { if (soundOn) ensureAudio(); }, { once: true });
+function bell(freq, at, vol) {
+  // fundamental + octave-below body + bright partial: audible on phone speakers
+  const parts = [[freq, vol, "sine"], [freq / 2, vol * 0.55, "triangle"], [freq * 2.76, vol * 0.22, "sine"]];
+  for (const [f, v, type] of parts) {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(v, at + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + 1.7);
+    o.connect(g).connect(masterGain);
+    o.start(at); o.stop(at + 1.8);
+  }
+}
 function chime(notes, gap = 0.09, vol = 0.10) {
   if (!soundOn) return;
   try {
-    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-    if (audio.state === "suspended") audio.resume();
-    const t0 = audio.currentTime;
-    notes.forEach((f, i) => {
-      const o = audio.createOscillator(), g = audio.createGain();
-      o.type = "sine"; o.frequency.value = f;
-      g.gain.setValueAtTime(0, t0 + i * gap);
-      g.gain.linearRampToValueAtTime(vol, t0 + i * gap + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + i * gap + 1.1);
-      o.connect(g).connect(audio.destination);
-      o.start(t0 + i * gap); o.stop(t0 + i * gap + 1.2);
-    });
+    ensureAudio();
+    const play = () => {
+      const t0 = audio.currentTime + 0.03;
+      const v = Math.min(vol * 2.7, 0.30);
+      notes.forEach((f, i) => bell(f, t0 + i * gap, v));
+    };
+    if (audio.state === "running") play();
+    else audio.resume().then(play).catch(() => {});
   } catch (e) { /* no sound, fine */ }
 }
 const STAGE_NOTES = [
@@ -1182,7 +1205,7 @@ document.getElementById("soundBtn").addEventListener("click", e => {
   e.stopPropagation();
   soundOn = !soundOn;
   e.currentTarget.textContent = soundOn ? "🔔 音 ON" : "🔕 音 OFF";
-  if (soundOn) chime([1046.5], 0, 0.07);
+  if (soundOn) chime([783.99, 1046.5, 1318.5], 0.12, 0.11);
 });
 document.getElementById("resetBtn").addEventListener("click", e => {
   e.stopPropagation();
