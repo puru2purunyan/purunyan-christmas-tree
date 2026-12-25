@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>ぽちぽちクリスマスツリー 🎄</title>
-<meta name="description" content="画面をぽちぽち押すだけで、夜空にクリスマスツリーが飾られていく小さなプレゼント。">
+<meta name="description" content="眺めているだけで、夜空にクリスマスツリーが飾られていく小さなプレゼント。">
 <meta property="og:title" content="ぽちぽちクリスマスツリー 🎄">
-<meta property="og:description" content="ぽちっと押してみて。夜空にツリーがあらわれるよ。">
+<meta property="og:description" content="開いて眺めてみて。夜空にツリーがあらわれるよ。">
 <meta property="og:image" content="purunyan.png">
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -107,7 +107,7 @@
 </head>
 <body>
 <canvas id="scene"></canvas>
-<div id="hint">夜空を ぽちっと押してみて ✨</div>
+<div id="hint">もうすぐ始まるよ…</div>
 <div id="message">
   <div class="main">Merry Christmas</div>
   <div class="year">— 2026 —</div>
@@ -116,7 +116,6 @@
 <div id="tapHint">画面をタップするとボタンが出るよ</div>
 <div id="ui">
   <div id="dots"><span></span><span></span><span></span><span></span><span></span></div>
-  <button id="mainBtn">ぽちっと押してね 🎄</button>
   <div id="effects">
     <button data-fx="santa">🎅 サンタが通る</button>
     <button data-fx="fireworks">🎆 花火大会</button>
@@ -136,7 +135,6 @@ const canvas = document.getElementById("scene");
 const ctx = canvas.getContext("2d");
 const hintEl = document.getElementById("hint");
 const msgEl = document.getElementById("message");
-const mainBtn = document.getElementById("mainBtn");
 const dots = [...document.querySelectorAll("#dots span")];
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -183,20 +181,12 @@ let snowBurstUntil = 0;
 let uiHidden = false;
 let camTX = 0, camTY = 0, camX = 0, camY = 0, camTouched = false;
 
-const LABELS = [
-  "ぽちっと押してね 🎄",
-  "ライトをつける ✨",
-  "飾りをつける 🔴",
-  "星とプレゼント ⭐",
-  "最後の魔法をかける ❄️",
-  "花火を上げる 🎆",
-];
 const HINTS = [
-  "夜空を ぽちっと押してみて ✨",
-  "ツリーがあらわれた！もう一回ぽちっ",
-  "きらきらしてきたね。もう一回ぽちっ",
-  "かわいくなってきた。もう一回ぽちっ",
-  "あと一回で完成だよ…",
+  "もうすぐ始まるよ…",
+  "花火がツリーになるよ",
+  "ライトがついていくよ",
+  "飾りがついていくよ",
+  "星とプレゼントが届くよ",
   "",
 ];
 
@@ -1047,16 +1037,20 @@ function frame(now) {
 
 // ---------- interaction ----------
 function updateUI() {
-  mainBtn.textContent = LABELS[stage];
   hintEl.textContent = HINTS[stage];
   hintEl.classList.toggle("hide", stage >= 5);
   msgEl.classList.toggle("show", stage >= 5);
   dots.forEach((d, i) => d.classList.toggle("on", i < stage));
   document.getElementById("effects").classList.toggle("show", stage >= 5);
-  mainBtn.classList.toggle("hide", stage >= 5);
   document.getElementById("dots").classList.toggle("hide", stage >= 5);
 }
 
+let autoTimer = 0;
+const AUTO_DELAYS = [1400, 3400, 2800, 2800, 3000]; // wait at each stage before the next
+function scheduleAuto() {
+  clearTimeout(autoTimer);
+  if (stage < 5) autoTimer = setTimeout(() => advance(), AUTO_DELAYS[stage]);
+}
 function advance(x, y) {
   const now = performance.now();
   if (stage < 5) {
@@ -1073,6 +1067,7 @@ function advance(x, y) {
       setTimeout(() => { if (stage >= 5 && !santa) santa = { born: performance.now() }; }, 1900);
     }
     updateUI();
+    scheduleAuto();
   } else {
     // free play: tap tree = add ornament, tap sky = firework
     const g = treeGeom();
@@ -1118,16 +1113,6 @@ document.getElementById("hideBtn").addEventListener("click", e => {
   e.stopPropagation();
   setUiHidden(true);
 });
-mainBtn.addEventListener("click", e => {
-  e.stopPropagation();
-  if (stage >= 5) {
-    const cols = theme().bulbs;
-    launchFirework(W * (0.2 + Math.random() * 0.6), H * (0.14 + Math.random() * 0.2),
-      cols[Math.floor(Math.random() * cols.length)]);
-  } else {
-    advance(W / 2, H * 0.45);
-  }
-});
 document.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
 
 document.querySelectorAll("#effects button").forEach(btn => {
@@ -1147,10 +1132,12 @@ document.getElementById("resetBtn").addEventListener("click", e => {
   customOrnaments = []; fireworks = []; sparkles = [];
   santa = null; shootingStars = []; fallingGifts = []; snowBurstUntil = 0;
   updateUI();
+  scheduleAuto();
 });
 
 resize();
 updateUI();
+scheduleAuto();
 requestAnimationFrame(frame);
 </script>
 </body>
