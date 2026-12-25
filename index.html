@@ -125,7 +125,6 @@
   </div>
   <div id="subBtns">
     <button id="themeBtn">🎨 色を変える</button>
-    <button id="soundBtn">🔔 音 ON</button>
     <button id="resetBtn">↺ 最初から</button>
     <button id="hideBtn">ボタン非表示</button>
   </div>
@@ -173,7 +172,6 @@ const theme = () => THEMES[themeIdx];
 // ---------- state ----------
 let stage = 0;               // 0..5
 let stageAt = performance.now();
-let soundOn = true;
 let customOrnaments = [];    // {nx, ny, color, born}
 let fireworks = [];          // {x,y,born,color,parts[]}
 let sparkles = [];           // {x,y,born,color}
@@ -275,55 +273,6 @@ function buildCity() {
 const purunyan = new Image();
 purunyan.src = "purunyan.png";
 
-// ---------- sound ----------
-let audio = null, masterGain = null;
-function ensureAudio() {
-  if (!audio) {
-    audio = new (window.AudioContext || window.webkitAudioContext)();
-    const comp = audio.createDynamicsCompressor();
-    comp.threshold.value = -18; comp.ratio.value = 6;
-    masterGain = audio.createGain();
-    masterGain.gain.value = 0.95;
-    masterGain.connect(comp).connect(audio.destination);
-  }
-  if (audio.state === "suspended") audio.resume();
-  return audio;
-}
-// unlock audio on the very first touch anywhere (iOS requirement)
-document.addEventListener("pointerdown", () => { if (soundOn) ensureAudio(); }, { once: true });
-function bell(freq, at, vol) {
-  // fundamental + octave-below body + bright partial: audible on phone speakers
-  const parts = [[freq, vol, "sine"], [freq / 2, vol * 0.55, "triangle"], [freq * 2.76, vol * 0.22, "sine"]];
-  for (const [f, v, type] of parts) {
-    const o = audio.createOscillator(), g = audio.createGain();
-    o.type = type; o.frequency.value = f;
-    g.gain.setValueAtTime(0, at);
-    g.gain.linearRampToValueAtTime(v, at + 0.015);
-    g.gain.exponentialRampToValueAtTime(0.0001, at + 1.7);
-    o.connect(g).connect(masterGain);
-    o.start(at); o.stop(at + 1.8);
-  }
-}
-function chime(notes, gap = 0.09, vol = 0.10) {
-  if (!soundOn) return;
-  try {
-    ensureAudio();
-    const play = () => {
-      const t0 = audio.currentTime + 0.03;
-      const v = Math.min(vol * 2.7, 0.30);
-      notes.forEach((f, i) => bell(f, t0 + i * gap, v));
-    };
-    if (audio.state === "running") play();
-    else audio.resume().then(play).catch(() => {});
-  } catch (e) { /* no sound, fine */ }
-}
-const STAGE_NOTES = [
-  [523.25, 659.25, 783.99, 1046.5],
-  [659.25, 783.99, 987.77, 1318.5],
-  [783.99, 987.77, 1174.66, 1567.98],
-  [1046.5, 1318.5, 1567.98, 2093],
-  [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98],
-];
 
 // ---------- helpers ----------
 const clamp01 = v => Math.max(0, Math.min(1, v));
@@ -1002,14 +951,12 @@ function runEffect(kind) {
   const cols = theme().bulbs;
   if (kind === "santa") {
     santa = { born: now };
-    chime([1318.5, 1567.98, 1318.5, 1567.98, 2093], 0.16, 0.07);
   } else if (kind === "fireworks") {
     for (let i = 0; i < 9; i++) {
       setTimeout(() => launchFirework(
         W * (0.1 + Math.random() * 0.8), H * (0.1 + Math.random() * 0.3),
         cols[Math.floor(Math.random() * cols.length)]), i * 260);
     }
-    chime([1046.5, 1318.5, 1567.98, 2093], 0.12, 0.08);
   } else if (kind === "stars") {
     for (let i = 0; i < 16; i++) {
       setTimeout(() => shootingStars.push({
@@ -1018,7 +965,6 @@ function runEffect(kind) {
         born: performance.now(),
       }), i * 150);
     }
-    chime([2093, 2637, 3135.96], 0.14, 0.05);
   } else if (kind === "gifts") {
     const boxes = [["#c92a3d", "#ffd97a"], ["#2a6fc9", "#ffffff"], ["#2a9d6f", "#ffe9a8"],
                    ["#7b4fc9", "#ffc7e3"], ["#e8873a", "#ffffff"]];
@@ -1032,7 +978,6 @@ function runEffect(kind) {
         box, ribbon, ph: Math.random() * 6.28, born: performance.now(),
       }), i * 220);
     }
-    chime([783.99, 987.77, 1174.66, 1567.98], 0.11, 0.07);
   }
 }
 
@@ -1118,7 +1063,6 @@ function advance(x, y) {
     if (now - stageAt < 450 && stage > 0) return; // let animation breathe
     stage++;
     stageAt = now;
-    chime(STAGE_NOTES[stage - 1], stage === 5 ? 0.13 : 0.09, stage === 5 ? 0.11 : 0.09);
     burstSparkles(x ?? W / 2, y ?? H / 2, "#ffd97a");
     if (stage === 5) {
       const cols = theme().bulbs;
@@ -1141,12 +1085,10 @@ function advance(x, y) {
         kind: Math.random() < 0.2 ? "star" : "ball",
       });
       if (customOrnaments.length > 40) customOrnaments.shift();
-      chime([1046.5 + Math.random() * 500], 0, 0.06);
       burstSparkles(x, y, "#ffffff");
     } else {
       const cols = theme().bulbs;
       launchFirework(x, Math.min(y, H * 0.55), cols[Math.floor(Math.random() * cols.length)]);
-      chime([1567.98, 2093], 0.07, 0.05);
     }
   }
 }
@@ -1182,7 +1124,6 @@ mainBtn.addEventListener("click", e => {
     const cols = theme().bulbs;
     launchFirework(W * (0.2 + Math.random() * 0.6), H * (0.14 + Math.random() * 0.2),
       cols[Math.floor(Math.random() * cols.length)]);
-    chime([1318.5, 1567.98, 2093], 0.08, 0.06);
   } else {
     advance(W / 2, H * 0.45);
   }
@@ -1199,13 +1140,6 @@ document.getElementById("themeBtn").addEventListener("click", e => {
   e.stopPropagation();
   themeIdx = (themeIdx + 1) % THEMES.length;
   e.currentTarget.textContent = "🎨 " + THEMES[themeIdx].name;
-  chime([987.77, 1318.5], 0.07, 0.06);
-});
-document.getElementById("soundBtn").addEventListener("click", e => {
-  e.stopPropagation();
-  soundOn = !soundOn;
-  e.currentTarget.textContent = soundOn ? "🔔 音 ON" : "🔕 音 OFF";
-  if (soundOn) chime([783.99, 1046.5, 1318.5], 0.12, 0.11);
 });
 document.getElementById("resetBtn").addEventListener("click", e => {
   e.stopPropagation();
