@@ -35,15 +35,6 @@
     letter-spacing: .55em; text-indent: .55em; color: #ffd97a;
   }
   #message .sub { margin-top: 6px; font-size: clamp(13px, 3.6vw, 17px); color: #fff3d6; letter-spacing: .12em; }
-  #hint {
-    position: absolute; top: max(16px, env(safe-area-inset-top)); left: 50%;
-    transform: translateX(-50%); pointer-events: none; white-space: nowrap;
-    background: rgba(10, 18, 38, .55); border: 1px solid rgba(255,255,255,.18);
-    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-    padding: 8px 16px; border-radius: 999px; font-size: 14px; letter-spacing: .06em;
-    transition: opacity .6s ease;
-  }
-  #hint.hide { opacity: 0; }
   #ui {
     position: absolute; left: 0; right: 0;
     bottom: max(16px, env(safe-area-inset-bottom));
@@ -107,14 +98,13 @@
 </head>
 <body>
 <canvas id="scene"></canvas>
-<div id="hint">もうすぐ始まるよ…</div>
 <div id="message">
   <div class="main">Merry Christmas</div>
   <div class="year">— 2026 —</div>
   <div class="sub">素敵な夜になりますように</div>
 </div>
 <div id="tapHint">画面をタップするとボタンが出るよ</div>
-<div id="ui">
+<div id="ui" class="hidden">
   <div id="dots"><span></span><span></span><span></span><span></span><span></span></div>
   <div id="effects">
     <button data-fx="santa">🎅 サンタが通る</button>
@@ -133,7 +123,6 @@
 "use strict";
 const canvas = document.getElementById("scene");
 const ctx = canvas.getContext("2d");
-const hintEl = document.getElementById("hint");
 const msgEl = document.getElementById("message");
 const dots = [...document.querySelectorAll("#dots span")];
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -178,17 +167,9 @@ let santa = null;            // {born}
 let shootingStars = [];      // {x,y,vx,vy,born}
 let fallingGifts = [];       // {x,y,vy,rot,vr,box,ribbon,born}
 let snowBurstUntil = 0;
-let uiHidden = false;
+let uiHidden = true;
 let camTX = 0, camTY = 0, camX = 0, camY = 0, camTouched = false;
 
-const HINTS = [
-  "もうすぐ始まるよ…",
-  "花火がツリーになるよ",
-  "ライトがついていくよ",
-  "飾りがついていくよ",
-  "星とプレゼントが届くよ",
-  "",
-];
 
 // ---------- geometry ----------
 function groundY() {
@@ -1037,8 +1018,6 @@ function frame(now) {
 
 // ---------- interaction ----------
 function updateUI() {
-  hintEl.textContent = HINTS[stage];
-  hintEl.classList.toggle("hide", stage >= 5);
   msgEl.classList.toggle("show", stage >= 5);
   dots.forEach((d, i) => d.classList.toggle("on", i < stage));
   document.getElementById("effects").classList.toggle("show", stage >= 5);
@@ -1065,6 +1044,7 @@ function advance(x, y) {
       setTimeout(() => launchFirework(W * 0.5, H * 0.12, cols[0]), 1050);
       lastFirework = now + 1600;
       setTimeout(() => { if (stage >= 5 && !santa) santa = { born: performance.now() }; }, 1900);
+      setTimeout(() => { if (stage >= 5) setUiHidden(false); }, 900);
     }
     updateUI();
     scheduleAuto();
@@ -1090,8 +1070,10 @@ function advance(x, y) {
 
 canvas.addEventListener("pointerdown", e => {
   const r = canvas.getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
   if (uiHidden) { setUiHidden(false); return; }
-  advance(e.clientX - r.left, e.clientY - r.top);
+  if (stage < 5) { burstSparkles(x, y, "#ffd97a"); return; }
+  advance(x, y);
 });
 canvas.addEventListener("pointermove", e => {
   const r = canvas.getBoundingClientRect();
@@ -1103,7 +1085,6 @@ let tapHintTimer = 0;
 function setUiHidden(hide) {
   uiHidden = hide;
   document.getElementById("ui").classList.toggle("hidden", hide);
-  hintEl.classList.toggle("hide", hide || stage >= 5);
   const th = document.getElementById("tapHint");
   th.classList.toggle("show", hide);
   clearTimeout(tapHintTimer);
@@ -1132,11 +1113,13 @@ document.getElementById("resetBtn").addEventListener("click", e => {
   customOrnaments = []; fireworks = []; sparkles = [];
   santa = null; shootingStars = []; fallingGifts = []; snowBurstUntil = 0;
   updateUI();
+  setUiHidden(true);
   scheduleAuto();
 });
 
 resize();
 updateUI();
+setUiHidden(true);
 scheduleAuto();
 requestAnimationFrame(frame);
 </script>
