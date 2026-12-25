@@ -243,6 +243,8 @@ function buildCity() {
 
 const purunyan = new Image();
 purunyan.src = "purunyan.png";
+const poodle = new Image();
+poodle.src = "poodle.png";
 
 
 // ---------- helpers ----------
@@ -609,7 +611,7 @@ function drawGiftsAndPurunyan(g, now, elapsed) {
   if (stage < 4) return;
   const base = g.ground;
   const s = Math.min(W, H);
-  drawGift(g.cx - g.treeW * 0.30, base + 6, s * 0.115, s * 0.10, "#c92a3d", "#ffd97a", clamp01((elapsed - 0.25) / 0.6));
+  drawGift(g.cx - g.treeW * 0.24, base + 6, s * 0.115, s * 0.10, "#c92a3d", "#ffd97a", clamp01((elapsed - 0.25) / 0.6));
   drawGift(g.cx + g.treeW * 0.05, base + 10, s * 0.09, s * 0.078, "#2a6fc9", "#ffffff", clamp01((elapsed - 0.45) / 0.6));
   drawGift(g.cx - g.treeW * 0.08, base + 12, s * 0.07, s * 0.06, "#7b4fc9", "#ffc7e3", clamp01((elapsed - 0.65) / 0.6));
 
@@ -626,6 +628,22 @@ function drawGiftsAndPurunyan(g, now, elapsed) {
     ctx.fillStyle = "rgba(90,120,170,.35)";
     ctx.beginPath(); ctx.ellipse(px, base + 12, pw * 0.38, 6, 0, 0, 6.29); ctx.fill();
     ctx.drawImage(purunyan, px - pw / 2, py, pw, ph);
+    ctx.restore();
+  }
+
+  // poodle sitting on the other side of the tree
+  const pp = clamp01((elapsed - 1.05) / 0.7);
+  if (pp > 0 && poodle.complete && poodle.naturalWidth) {
+    const ph2 = s * 0.165;
+    const pw2 = ph2 * (poodle.naturalWidth / poodle.naturalHeight);
+    const bob = Math.abs(Math.sin(now / 780 + 1.2)) * 3.5 * pp;
+    const px2 = Math.max(g.cx - g.treeW * 0.44, pw2 * 0.55);
+    const py2 = base + 12 - ph2 - bob + (1 - easeBack(pp)) * 30;
+    ctx.save();
+    ctx.globalAlpha = pp;
+    ctx.fillStyle = "rgba(90,120,170,.35)";
+    ctx.beginPath(); ctx.ellipse(px2, base + 12, pw2 * 0.42, 6, 0, 0, 6.29); ctx.fill();
+    ctx.drawImage(poodle, px2 - pw2 / 2, py2, pw2, ph2);
     ctx.restore();
   }
 }
