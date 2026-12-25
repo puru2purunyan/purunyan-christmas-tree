@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>ぽちぽちクリスマスツリー 🎄</title>
+<meta name="description" content="画面をぽちぽち押すだけで、夜空にクリスマスツリーが飾られていく小さなプレゼント。">
+<meta property="og:title" content="ぽちぽちクリスマスツリー 🎄">
+<meta property="og:description" content="ぽちっと押してみて。夜空にツリーがあらわれるよ。">
+<meta property="og:image" content="purunyan.png">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    background: #050914; color: #fff;
+    font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+    touch-action: none; overscroll-behavior: none;
+    position: fixed; inset: 0;
+  }
+  #scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #message {
+    position: absolute; top: max(18px, env(safe-area-inset-top)); left: 0; right: 0;
+    text-align: center; pointer-events: none; opacity: 0;
+    transform: translateY(-8px); transition: opacity 1.4s ease, transform 1.4s ease;
+    text-shadow: 0 2px 24px rgba(255, 210, 120, .55), 0 1px 6px rgba(0,0,0,.6);
+    padding: 0 16px;
+  }
+  #message.show { opacity: 1; transform: translateY(0); }
+  #message .main {
+    font-family: Georgia, "Times New Roman", serif; font-style: italic;
+    font-size: clamp(34px, 9vw, 58px); letter-spacing: .02em; color: #ffe9b8;
+  }
+  #message .sub { margin-top: 6px; font-size: clamp(13px, 3.6vw, 17px); color: #fff3d6; letter-spacing: .12em; }
+  #hint {
+    position: absolute; top: max(16px, env(safe-area-inset-top)); left: 50%;
+    transform: translateX(-50%); pointer-events: none; white-space: nowrap;
+    background: rgba(10, 18, 38, .55); border: 1px solid rgba(255,255,255,.18);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    padding: 8px 16px; border-radius: 999px; font-size: 14px; letter-spacing: .06em;
+    transition: opacity .6s ease;
+  }
+  #hint.hide { opacity: 0; }
+  #ui {
+    position: absolute; left: 0; right: 0;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    padding: 0 16px; pointer-events: none;
+  }
+  #dots { display: flex; gap: 8px; }
+  #dots span {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: rgba(255,255,255,.25); transition: all .5s ease;
+  }
+  #dots span.on { background: #ffd97a; box-shadow: 0 0 10px #ffd97a; transform: scale(1.25); }
+  #mainBtn {
+    pointer-events: auto; border: none; cursor: pointer;
+    font-family: inherit; font-size: 17px; font-weight: 700; letter-spacing: .06em;
+    color: #4a2c00; padding: 14px 34px; border-radius: 999px;
+    background: linear-gradient(180deg, #ffe9a8, #ffc95e);
+    box-shadow: 0 6px 24px rgba(255, 190, 80, .45), inset 0 1px 0 #fff8;
+    animation: pulse 1.8s ease-in-out infinite;
+  }
+  #mainBtn:active { transform: scale(.96); }
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 6px 24px rgba(255,190,80,.4), inset 0 1px 0 #fff8; }
+    50% { box-shadow: 0 6px 36px rgba(255,190,80,.75), inset 0 1px 0 #fff8; }
+  }
+  #subBtns { display: flex; gap: 8px; pointer-events: auto; }
+  #subBtns button {
+    font-family: inherit; font-size: 13px; color: #eaf2ff; cursor: pointer;
+    background: rgba(12, 22, 44, .6); border: 1px solid rgba(255,255,255,.22);
+    padding: 8px 14px; border-radius: 999px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  #subBtns button:active { transform: scale(.95); }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="hint">夜空を ぽちっと押してみて ✨</div>
+<div id="message">
+  <div class="main">Merry Christmas</div>
+  <div class="sub">素敵な夜になりますように</div>
+</div>
+<div id="ui">
+  <div id="dots"><span></span><span></span><span></span><span></span><span></span></div>
+  <button id="mainBtn">ぽちっと押してね 🎄</button>
+  <div id="subBtns">
+    <button id="themeBtn">🎨 色を変える</button>
+    <button id="soundBtn">🔔 音 ON</button>
+    <button id="resetBtn">↺ 最初から</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+const canvas = document.getElementById("scene");
+const ctx = canvas.getContext("2d");
+const hintEl = document.getElementById("hint");
+const msgEl = document.getElementById("message");
+const mainBtn = document.getElementById("mainBtn");
+const dots = [...document.querySelectorAll("#dots span")];
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+let W = 0, H = 0, DPR = 1;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  const host = canvas.parentElement;
+  W = (host && host.clientWidth) || window.innerWidth;
+  H = (host && host.clientHeight) || window.innerHeight;
+  canvas.width = W * DPR; canvas.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  buildCity();
+}
+window.addEventListener("resize", resize);
+
+// ---------- seeded random ----------
+let seed = 20261225;
+function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
+function rr(a, b) { return a + rnd() * (b - a); }
+
+// ---------- themes ----------
+const THEMES = [
+  { name: "クラシック", bulbs: ["#ffd97a", "#ff6b6b", "#7ae0ff", "#ffb3d9", "#b8ff9e"],
+    ornaments: ["#e63946", "#f4b942", "#3a86ff", "#ff8fab", "#c77dff"] },
+  { name: "ぷるにゃん色", bulbs: ["#a8ecff", "#ffc7e3", "#ffffff", "#b8c6ff", "#ffe9a8"],
+    ornaments: ["#6fd3f2", "#ff9ecb", "#b8a9ff", "#ffffff", "#ffd97a"] },
+  { name: "ゴールド", bulbs: ["#ffe9a8", "#ffd97a", "#fff6dd", "#f4b942", "#ffffff"],
+    ornaments: ["#f4b942", "#ffe9a8", "#e8a13a", "#fff3d6", "#d98e2b"] },
+];
+let themeIdx = 0;
+const theme = () => THEMES[themeIdx];
+
+// ---------- state ----------
+let stage = 0;               // 0..5
+let stageAt = performance.now();
+let soundOn = true;
+let customOrnaments = [];    // {nx, ny, color, born}
+let fireworks = [];          // {x,y,born,color,parts[]}
+let sparkles = [];           // {x,y,born,color}
+let lastFirework = 0;
+
+const LABELS = [
+  "ぽちっと押してね 🎄",
+  "ライトをつける ✨",
+  "飾りをつける 🔴",
+  "星とプレゼント ⭐",
+  "最後の魔法をかける ❄️",
+  "花火を上げる 🎆",
+];
+const HINTS = [
+  "夜空を ぽちっと押してみて ✨",
+  "ツリーがあらわれた！もう一回ぽちっ",
+  "きらきらしてきたね。もう一回ぽちっ",
+  "かわいくなってきた。もう一回ぽちっ",
+  "あと一回で完成だよ…",
+  "",
+];
+
+// ---------- geometry ----------
+function treeGeom() {
+  const treeH = Math.min(H * 0.60, W * 1.25);
+  const treeW = Math.min(W * 0.82, treeH * 0.86);
+  const top = H * 0.155;
+  return { cx: W / 2, top, bottom: top + treeH, treeH, treeW };
+}
+function halfWAt(g, t) { return (g.treeW / 2) * (0.05 + 0.95 * Math.pow(t, 0.92)); }
+
+// tree particles (firework -> tree morph)
+const treeParts = [];
+for (let i = 0; i < 850; i++) {
+  const t = Math.pow(rnd(), 0.8);
+  const off = (rnd() * 2 - 1);
+  treeParts.push({
+    t, off, delay: rnd() * 0.45,
+    size: rr(1.1, 2.6),
+    hue: rr(0, 1),
+    tw: rr(0, Math.PI * 2),
+    edge: Math.abs(off) > 0.86,
+  });
+}
+// garland spiral
+const garland = [];
+for (let i = 0; i <= 220; i++) {
+  const t = i / 220;
+  garland.push({ t, ang: t * Math.PI * 2 * 5.5 + 0.6 });
+}
+// ornaments
+const ornaments = [];
+for (let i = 0; i < 44; i++) {
+  const t = rr(0.10, 0.96);
+  ornaments.push({
+    t, off: (rnd() * 2 - 1) * 0.88,
+    r: rr(6, 11), ci: i % 5, delay: i * 0.045,
+    kind: rnd() < 0.18 ? "star" : "ball",
+  });
+}
+// stars in sky
+const skyStars = [];
+for (let i = 0; i < 170; i++) skyStars.push({ x: rnd(), y: rnd() * 0.75, r: rr(0.5, 1.7), tw: rr(0, 6.28) });
+// snow
+const snow = [];
+for (let i = 0; i < 160; i++) snow.push({ x: rnd(), y: rnd(), r: rr(1, 3.2), sp: rr(0.012, 0.045), ph: rr(0, 6.28) });
+
+// city silhouette
+let buildings = [];
+function buildCity() {
+  seed = 777;
+  buildings = [];
+  let x = -10;
+  while (x < W + 10) {
+    const bw = rr(26, 58), bh = rr(H * 0.035, H * 0.11);
+    const wins = [];
+    for (let wy = 6; wy < bh - 6; wy += 9)
+      for (let wx = 5; wx < bw - 5; wx += 8)
+        if (rnd() < 0.42) wins.push({ wx, wy, c: rnd() < 0.8 ? "#ffd98a" : "#a8ecff" });
+    buildings.push({ x, bw, bh, wins });
+    x += bw + rr(2, 8);
+  }
+  seed = 20261225;
+}
+
+const purunyan = new Image();
+purunyan.src = "purunyan.png";
+
+// ---------- sound ----------
+let audio = null;
+function chime(notes, gap = 0.09, vol = 0.10) {
+  if (!soundOn) return;
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === "suspended") audio.resume();
+    const t0 = audio.currentTime;
+    notes.forEach((f, i) => {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = "sine"; o.frequency.value = f;
+      g.gain.setValueAtTime(0, t0 + i * gap);
+      g.gain.linearRampToValueAtTime(vol, t0 + i * gap + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + i * gap + 1.1);
+      o.connect(g).connect(audio.destination);
+      o.start(t0 + i * gap); o.stop(t0 + i * gap + 1.2);
+    });
+  } catch (e) { /* no sound, fine */ }
+}
+const STAGE_NOTES = [
+  [523.25, 659.25, 783.99, 1046.5],
+  [659.25, 783.99, 987.77, 1318.5],
+  [783.99, 987.77, 1174.66, 1567.98],
+  [1046.5, 1318.5, 1567.98, 2093],
+  [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98],
+];
+
+// ---------- helpers ----------
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const easeOut = v => 1 - Math.pow(1 - v, 3);
+const easeBack = v => { const c = 1.9; return 1 + (c + 1) * Math.pow(v - 1, 3) + c * Math.pow(v - 1, 2); };
+const lerp = (a, b, t) => a + (b - a) * t;
+
+function launchFirework(x, y, color) {
+  const parts = [];
+  const n = reduced ? 40 : 90;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + rr(-0.05, 0.05);
+    const sp = rr(0.35, 1) * Math.min(W, H) * 0.16;
+    parts.push({ vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: rr(1.2, 2.6) });
+  }
+  fireworks.push({ x, y, born: performance.now(), color, parts });
+}
+function burstSparkles(x, y, color) {
+  for (let i = 0; i < 14; i++) {
+    const a = rnd() * Math.PI * 2, sp = rr(14, 64);
+    sparkles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 18,
+      born: performance.now(), color, r: rr(1.2, 2.8) });
+  }
+}
+
+// ---------- drawing ----------
+function drawSky(now) {
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, "#030612");
+  grad.addColorStop(0.55, "#0a1633");
+  grad.addColorStop(0.85, "#16294f");
+  grad.addColorStop(1, "#1d3358");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // moon
+  const mx = W * 0.85, my = H * 0.10, mr = Math.min(W, H) * 0.035;
+  const mg = ctx.createRadialGradient(mx, my, mr * 0.4, mx, my, mr * 4);
+  mg.addColorStop(0, "rgba(255,244,200,.5)");
+  mg.addColorStop(1, "rgba(255,244,200,0)");
+  ctx.fillStyle = mg;
+  ctx.beginPath(); ctx.arc(mx, my, mr * 4, 0, 6.29); ctx.fill();
+  ctx.fillStyle = "#fdf3cf";
+  ctx.beginPath(); ctx.arc(mx, my, mr, 0, 6.29); ctx.fill();
+  ctx.fillStyle = "rgba(230,215,170,.5)";
+  ctx.beginPath(); ctx.arc(mx - mr * 0.3, my + mr * 0.2, mr * 0.18, 0, 6.29); ctx.fill();
+  ctx.beginPath(); ctx.arc(mx + mr * 0.35, my - mr * 0.3, mr * 0.13, 0, 6.29); ctx.fill();
+
+  // stars
+  for (const s of skyStars) {
+    const a = 0.35 + 0.65 * Math.abs(Math.sin(now / 900 + s.tw));
+    ctx.globalAlpha = a;
+    ctx.fillStyle = "#eaf2ff";
+    ctx.beginPath(); ctx.arc(s.x * W, s.y * H, s.r, 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawCity(now) {
+  const base = H * 0.905;
+  // ferris wheel
+  const fx = W * 0.88, fy = base - Math.min(W, H) * 0.085, fr = Math.min(W, H) * 0.082;
+  ctx.strokeStyle = "rgba(140,180,255,.35)";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.arc(fx, fy, fr, 0, 6.29); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(fx, fy); ctx.lineTo(fx - fr * 0.55, base);
+  ctx.moveTo(fx, fy); ctx.lineTo(fx + fr * 0.55, base);
+  ctx.stroke();
+  const cols = theme().bulbs;
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2 + now / 14000;
+    const px = fx + Math.cos(a) * fr, py = fy + Math.sin(a) * fr;
+    ctx.fillStyle = cols[i % cols.length];
+    ctx.globalAlpha = 0.55 + 0.45 * Math.sin(now / 500 + i);
+    ctx.beginPath(); ctx.arc(px, py, 2.4, 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // buildings
+  for (const b of buildings) {
+    ctx.fillStyle = "#0a1226";
+    ctx.fillRect(b.x, base - b.bh, b.bw, b.bh);
+    for (const win of b.wins) {
+      ctx.globalAlpha = 0.75;
+      ctx.fillStyle = win.c;
+      ctx.fillRect(b.x + win.wx, base - b.bh + win.wy, 3, 4);
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // snow ground
+  const gg = ctx.createLinearGradient(0, base, 0, H);
+  gg.addColorStop(0, "#dfeaf8");
+  gg.addColorStop(1, "#a9c2e2");
+  ctx.fillStyle = gg;
+  ctx.beginPath();
+  ctx.moveTo(0, base + 4);
+  ctx.quadraticCurveTo(W * 0.3, base - 8, W * 0.55, base + 2);
+  ctx.quadraticCurveTo(W * 0.8, base + 10, W, base);
+  ctx.lineTo(W, H); ctx.lineTo(0, H);
+  ctx.closePath(); ctx.fill();
+}
+
+function drawTreeBody(g, alpha) {
+  if (alpha <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  // trunk
+  ctx.fillStyle = "#5a3d24";
+  const tw = g.treeW * 0.09;
+  ctx.fillRect(g.cx - tw / 2, g.bottom - 4, tw, H * 0.905 - g.bottom + 6);
+  // layered tiers, bottom first
+  const tiers = 6;
+  for (let i = tiers - 1; i >= 0; i--) {
+    const t0 = i / tiers, t1 = (i + 1.55) / tiers;
+    const y0 = g.top + t0 * g.treeH;
+    const y1 = g.top + Math.min(t1, 1.06) * g.treeH;
+    const hw = halfWAt(g, Math.min(t1, 1)) * 1.02;
+    const grad = ctx.createLinearGradient(g.cx - hw, y0, g.cx + hw, y1);
+    grad.addColorStop(0, "#0e4d2e");
+    grad.addColorStop(0.5, "#177a45");
+    grad.addColorStop(1, "#0b3d25");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(g.cx, y0 - g.treeH * 0.02);
+    ctx.quadraticCurveTo(g.cx + hw * 0.55, y0 + (y1 - y0) * 0.55, g.cx + hw, y1);
+    // scalloped bottom edge
+    const scallops = 7;
+    for (let s = 0; s < scallops; s++) {
+      const x1 = g.cx + hw - (2 * hw * (s + 0.5)) / scallops;
+      const x2 = g.cx + hw - (2 * hw * (s + 1)) / scallops;
+      ctx.quadraticCurveTo(x1, y1 + g.treeH * 0.028, x2, y1);
+    }
+    ctx.quadraticCurveTo(g.cx - hw * 0.55, y0 + (y1 - y0) * 0.55, g.cx, y0 - g.treeH * 0.02);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawTreeParticles(g, now, morph) {
+  // morph: 0 = just exploded, 1 = settled into tree shape
+  const ex = g.cx, ey = g.top + g.treeH * 0.34;
+  for (const p of treeParts) {
+    const tx = g.cx + p.off * halfWAt(g, p.t);
+    const ty = g.top + p.t * g.treeH;
+    const lp = clamp01((morph - p.delay * 0.4) / 0.6);
+    const e = easeOut(lp);
+    // burst outward first, then settle
+    const burst = Math.sin(Math.min(lp * 1.15, 1) * Math.PI) * 0.35;
+    const bx = ex + (tx - ex) * (1 + burst);
+    const by = ey + (ty - ey) * (1 + burst) - burst * 26;
+    const x = lerp(ex, bx, e) + Math.sin(now / 1400 + p.tw) * (stage >= 5 ? 1.2 : 0.4) * e;
+    const y = lerp(ey, by, e);
+    const twinkle = 0.65 + 0.35 * Math.sin(now / 420 + p.tw * 3);
+    if (p.edge) ctx.fillStyle = `rgba(255,217,122,${0.85 * twinkle})`;
+    else if (p.hue < 0.12) ctx.fillStyle = `rgba(168,236,255,${0.8 * twinkle})`;
+    else ctx.fillStyle = `rgba(${40 + p.hue * 50},${170 + p.hue * 60},${95 + p.hue * 40},${0.9 * twinkle})`;
+    ctx.beginPath(); ctx.arc(x, y, p.size * (0.7 + 0.5 * e), 0, 6.29); ctx.fill();
+  }
+}
+
+function drawGarland(g, now, progress) {
+  if (progress <= 0) return;
+  const cols = theme().bulbs;
+  // gold string
+  ctx.strokeStyle = "rgba(255,217,122,.75)";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  let started = false;
+  for (const pt of garland) {
+    if (pt.t > progress) break;
+    const hw = halfWAt(g, pt.t) * 0.94;
+    const x = g.cx + Math.cos(pt.ang) * hw;
+    const y = g.top + pt.t * g.treeH + Math.sin(pt.ang) * g.treeH * 0.012;
+    if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  // bulbs
+  for (let i = 0; i < garland.length; i += 4) {
+    const pt = garland[i];
+    if (pt.t > progress) break;
+    const hw = halfWAt(g, pt.t) * 0.94;
+    const x = g.cx + Math.cos(pt.ang) * hw;
+    const y = g.top + pt.t * g.treeH + Math.sin(pt.ang) * g.treeH * 0.012;
+    const chase = stage >= 5 ? 0.55 + 0.45 * Math.sin(now / 260 - pt.t * 22) : 0.75 + 0.25 * Math.sin(now / 500 + i);
+    const r = 3.4 * chase + 1.2;
+    const col = cols[(i / 4) % cols.length | 0];
+    const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 3.4);
+    glow.addColorStop(0, col);
+    glow.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.globalAlpha = 0.5 * chase;
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(x, y, r * 3.4, 0, 6.29); ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(x, y, r * 0.62, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.9)";
+    ctx.beginPath(); ctx.arc(x - r * 0.2, y - r * 0.2, r * 0.2, 0, 6.29); ctx.fill();
+  }
+}
+
+function drawBauble(x, y, r, color, kind) {
+  if (r <= 0.4) return;
+  if (kind === "star") {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = color;
+    ctx.shadowColor = color; ctx.shadowBlur = 10;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const rad = i % 2 === 0 ? r : r * 0.45;
+      const px = Math.cos(a) * rad, py = Math.sin(a) * rad;
+      i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+    }
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+    return;
+  }
+  ctx.fillStyle = "#c9a227";
+  ctx.fillRect(x - r * 0.28, y - r * 1.25, r * 0.56, r * 0.4);
+  const grad = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
+  grad.addColorStop(0, "#ffffff");
+  grad.addColorStop(0.25, color);
+  grad.addColorStop(1, color);
+  ctx.fillStyle = grad;
+  ctx.shadowColor = color; ctx.shadowBlur = 8;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 6.29); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "rgba(255,255,255,.85)";
+  ctx.beginPath(); ctx.arc(x - r * 0.38, y - r * 0.42, r * 0.18, 0, 6.29); ctx.fill();
+}
+
+function drawOrnaments(g, now, elapsed) {
+  if (stage < 3) return;
+  const cols = theme().ornaments;
+  for (const o of ornaments) {
+    const p = clamp01((elapsed - o.delay) / 0.45);
+    if (p <= 0) continue;
+    const sway = Math.sin(now / 900 + o.t * 20) * 1.5;
+    const x = g.cx + o.off * halfWAt(g, o.t) + sway;
+    const y = g.top + o.t * g.treeH;
+    drawBauble(x, y, o.r * easeBack(p), cols[o.ci], o.kind);
+  }
+  for (const o of customOrnaments) {
+    const p = clamp01((now - o.born) / 450);
+    drawBauble(o.nx * W, o.ny * H, 9 * easeBack(p), o.color, o.kind);
+  }
+}
+
+function drawStarTop(g, now, elapsed) {
+  if (stage < 4) return;
+  const p = clamp01(elapsed / 0.7);
+  const s = easeBack(p);
+  const x = g.cx, y = g.top - g.treeH * 0.045;
+  const R = Math.min(W, H) * 0.052 * s;
+  // rays
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(Math.sin(now / 3000) * 0.08);
+  const rayGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, R * 3.2);
+  rayGrad.addColorStop(0, "rgba(255,233,168,.55)");
+  rayGrad.addColorStop(1, "rgba(255,233,168,0)");
+  ctx.fillStyle = rayGrad;
+  ctx.beginPath(); ctx.arc(0, 0, R * 3.2, 0, 6.29); ctx.fill();
+  ctx.strokeStyle = "rgba(255,233,168,.8)";
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 4 + now / 6000;
+    const len = R * (1.7 + 0.35 * Math.sin(now / 600 + i * 1.7));
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * R * 0.5, Math.sin(a) * R * 0.5);
+    ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a + Math.PI) * R * 0.5, Math.sin(a + Math.PI) * R * 0.5);
+    ctx.lineTo(Math.cos(a + Math.PI) * len, Math.sin(a + Math.PI) * len);
+    ctx.stroke();
+  }
+  const grad = ctx.createRadialGradient(-R * 0.3, -R * 0.3, R * 0.1, 0, 0, R);
+  grad.addColorStop(0, "#fffbe8");
+  grad.addColorStop(0.6, "#ffd97a");
+  grad.addColorStop(1, "#f4a942");
+  ctx.fillStyle = grad;
+  ctx.shadowColor = "#ffd97a"; ctx.shadowBlur = 24;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const rad = i % 2 === 0 ? R : R * 0.46;
+    const px = Math.cos(a) * rad, py = Math.sin(a) * rad;
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+function drawGift(x, y, w, h, box, ribbon, p) {
+  const yy = y + (1 - easeOut(p)) * 26;
+  ctx.save();
+  ctx.globalAlpha = p;
+  ctx.fillStyle = box;
+  ctx.beginPath(); ctx.roundRect(x - w / 2, yy - h, w, h, 4); ctx.fill();
+  ctx.fillStyle = ribbon;
+  ctx.fillRect(x - w * 0.09, yy - h, w * 0.18, h);
+  ctx.beginPath(); ctx.roundRect(x - w / 2 - 3, yy - h - h * 0.22, w + 6, h * 0.26, 4); ctx.fill();
+  ctx.strokeStyle = ribbon; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.ellipse(x - w * 0.16, yy - h - h * 0.34, w * 0.16, h * 0.14, -0.5, 0, 6.29); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(x + w * 0.16, yy - h - h * 0.34, w * 0.16, h * 0.14, 0.5, 0, 6.29); ctx.stroke();
+  ctx.restore();
+}
+
+function drawGiftsAndPurunyan(g, now, elapsed) {
+  if (stage < 4) return;
+  const base = H * 0.905;
+  const s = Math.min(W, H);
+  drawGift(g.cx - g.treeW * 0.30, base + 6, s * 0.115, s * 0.10, "#c92a3d", "#ffd97a", clamp01((elapsed - 0.25) / 0.6));
+  drawGift(g.cx + g.treeW * 0.05, base + 10, s * 0.09, s * 0.078, "#2a6fc9", "#ffffff", clamp01((elapsed - 0.45) / 0.6));
+  drawGift(g.cx - g.treeW * 0.08, base + 12, s * 0.07, s * 0.06, "#7b4fc9", "#ffc7e3", clamp01((elapsed - 0.65) / 0.6));
+
+  // purunyan sitting by the tree
+  const p = clamp01((elapsed - 0.8) / 0.7);
+  if (p > 0 && purunyan.complete && purunyan.naturalWidth) {
+    const pw = s * 0.17;
+    const ph = pw * (purunyan.naturalHeight / purunyan.naturalWidth);
+    const bounce = Math.abs(Math.sin(now / 650)) * 5 * p;
+    const px = g.cx + g.treeW * 0.34;
+    const py = base + 12 - ph - bounce + (1 - easeBack(p)) * 30;
+    ctx.save();
+    ctx.globalAlpha = p;
+    ctx.fillStyle = "rgba(90,120,170,.35)";
+    ctx.beginPath(); ctx.ellipse(px, base + 12, pw * 0.38, 6, 0, 0, 6.29); ctx.fill();
+    ctx.drawImage(purunyan, px - pw / 2, py, pw, ph);
+    ctx.restore();
+  }
+}
+
+function drawRocket(g, elapsed) {
+  // stage 1, first 0.85s: rocket rises then bursts
+  if (stage !== 1 || elapsed > 0.95) return;
+  const p = clamp01(elapsed / 0.85);
+  const x = g.cx + Math.sin(p * 9) * 4;
+  const y = lerp(H * 0.9, g.top + g.treeH * 0.34, easeOut(p));
+  const grad = ctx.createRadialGradient(x, y, 0, x, y, 34);
+  grad.addColorStop(0, "rgba(255,240,190,.95)");
+  grad.addColorStop(0.3, "rgba(255,200,90,.55)");
+  grad.addColorStop(1, "rgba(255,200,90,0)");
+  ctx.fillStyle = grad;
+  ctx.beginPath(); ctx.arc(x, y, 34, 0, 6.29); ctx.fill();
+  ctx.fillStyle = "#fff8e0";
+  ctx.beginPath(); ctx.arc(x, y, 4, 0, 6.29); ctx.fill();
+  for (let i = 0; i < 16; i++) {
+    const ty = y + 8 + i * 7 + Math.random() * 5;
+    ctx.globalAlpha = 0.75 * (1 - i / 16);
+    ctx.fillStyle = i % 2 ? "#ffd97a" : "#ff9e5e";
+    ctx.beginPath(); ctx.arc(x + (Math.random() - 0.5) * 9, ty, 2.2 * (1 - i / 20), 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawFireworks(now) {
+  fireworks = fireworks.filter(f => now - f.born < 1900);
+  for (const f of fireworks) {
+    const t = (now - f.born) / 1000;
+    for (const p of f.parts) {
+      const drag = 1 - Math.exp(-t * 2.2);
+      const x = f.x + p.vx * drag / 2.2 * 2.2 * 0.45 + p.vx * t * 0.55;
+      const y = f.y + p.vy * t * 0.8 + 62 * t * t;
+      const a = Math.max(0, 1 - t / 1.8);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = f.color;
+      ctx.beginPath(); ctx.arc(x, y, p.r * (1 - t * 0.3), 0, 6.29); ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawSparkles(now) {
+  sparkles = sparkles.filter(s => now - s.born < 800);
+  for (const s of sparkles) {
+    const t = (now - s.born) / 1000;
+    ctx.globalAlpha = Math.max(0, 1 - t / 0.8);
+    ctx.fillStyle = s.color;
+    const x = s.x + s.vx * t, y = s.y + s.vy * t + 90 * t * t;
+    ctx.beginPath(); ctx.arc(x, y, s.r, 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawSnow(now, dt) {
+  const amount = stage >= 5 ? 1 : stage >= 1 ? 0.45 : 0.25;
+  const count = Math.floor(snow.length * amount * (reduced ? 0.4 : 1));
+  ctx.fillStyle = "#ffffff";
+  for (let i = 0; i < count; i++) {
+    const s = snow[i];
+    s.y += s.sp * dt;
+    if (s.y > 1.02) { s.y = -0.02; s.x = Math.random(); }
+    const x = (s.x + Math.sin(now / 1600 + s.ph) * 0.012) * W;
+    ctx.globalAlpha = 0.35 + s.r * 0.2;
+    ctx.beginPath(); ctx.arc(x, s.y * H, s.r, 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawIdleSeed(g, now) {
+  if (stage !== 0) return;
+  const x = g.cx, y = H * 0.885;
+  const pulse = 0.6 + 0.4 * Math.sin(now / 420);
+  const grad = ctx.createRadialGradient(x, y, 0, x, y, 46 * pulse + 18);
+  grad.addColorStop(0, "rgba(255,233,168,.9)");
+  grad.addColorStop(1, "rgba(255,233,168,0)");
+  ctx.fillStyle = grad;
+  ctx.beginPath(); ctx.arc(x, y, 46 * pulse + 18, 0, 6.29); ctx.fill();
+  ctx.fillStyle = "#fff3cf";
+  ctx.beginPath(); ctx.arc(x, y, 5 + pulse * 2, 0, 6.29); ctx.fill();
+  // rising motes
+  for (let i = 0; i < 10; i++) {
+    const t = ((now / 2600) + i / 10) % 1;
+    ctx.globalAlpha = (1 - t) * 0.8;
+    ctx.fillStyle = "#ffe9a8";
+    ctx.beginPath();
+    ctx.arc(x + Math.sin(t * 9 + i * 2.4) * 22, y - t * H * 0.34, 2, 0, 6.29);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------- main loop ----------
+let lastNow = performance.now();
+function frame(now) {
+  const dt = Math.min((now - lastNow) / 1000, 0.05);
+  lastNow = now;
+  const g = treeGeom();
+  const elapsed = (now - stageAt) / 1000;
+
+  drawSky(now);
+  drawCity(now);
+
+  if (stage >= 1) {
+    const morph = stage === 1 ? clamp01((elapsed - 0.85) / 1.5) : 1;
+    drawTreeBody(g, stage === 1 ? clamp01((elapsed - 1.5) / 1.1) * 0.96 : 0.96);
+    drawTreeParticles(g, now, morph);
+    drawRocket(g, elapsed);
+  }
+  drawIdleSeed(g, now);
+
+  if (stage >= 2) drawGarland(g, now, stage === 2 ? clamp01(elapsed / 1.9) : 1);
+  drawOrnaments(g, now, stage === 3 ? elapsed : 99);
+  drawGiftsAndPurunyan(g, now, stage === 4 ? elapsed : 99);
+  drawStarTop(g, now, stage === 4 ? elapsed : 99);
+
+  if (stage >= 5 && !reduced && now - lastFirework > 2400) {
+    lastFirework = now;
+    const cols = theme().bulbs;
+    launchFirework(W * (0.14 + Math.random() * 0.72), H * (0.12 + Math.random() * 0.24),
+      cols[Math.floor(Math.random() * cols.length)]);
+  }
+  drawFireworks(now);
+  drawSparkles(now);
+  drawSnow(now, dt);
+
+  requestAnimationFrame(frame);
+}
+
+// ---------- interaction ----------
+function updateUI() {
+  mainBtn.textContent = LABELS[stage];
+  hintEl.textContent = HINTS[stage];
+  hintEl.classList.toggle("hide", stage >= 5);
+  msgEl.classList.toggle("show", stage >= 5);
+  dots.forEach((d, i) => d.classList.toggle("on", i < stage));
+}
+
+function advance(x, y) {
+  const now = performance.now();
+  if (stage < 5) {
+    if (now - stageAt < 450 && stage > 0) return; // let animation breathe
+    stage++;
+    stageAt = now;
+    chime(STAGE_NOTES[stage - 1], stage === 5 ? 0.13 : 0.09, stage === 5 ? 0.11 : 0.09);
+    burstSparkles(x ?? W / 2, y ?? H / 2, "#ffd97a");
+    if (stage === 5) {
+      const cols = theme().bulbs;
+      setTimeout(() => launchFirework(W * 0.22, H * 0.2, cols[1]), 250);
+      setTimeout(() => launchFirework(W * 0.78, H * 0.16, cols[2]), 650);
+      setTimeout(() => launchFirework(W * 0.5, H * 0.12, cols[0]), 1050);
+      lastFirework = now + 1600;
+    }
+    updateUI();
+  } else {
+    // free play: tap tree = add ornament, tap sky = firework
+    const g = treeGeom();
+    const t = (y - g.top) / g.treeH;
+    if (t > 0.04 && t < 1 && Math.abs(x - g.cx) < halfWAt(g, t)) {
+      const cols = theme().ornaments;
+      customOrnaments.push({
+        nx: x / W, ny: y / H, born: now,
+        color: cols[Math.floor(Math.random() * cols.length)],
+        kind: Math.random() < 0.2 ? "star" : "ball",
+      });
+      if (customOrnaments.length > 40) customOrnaments.shift();
+      chime([1046.5 + Math.random() * 500], 0, 0.06);
+      burstSparkles(x, y, "#ffffff");
+    } else {
+      const cols = theme().bulbs;
+      launchFirework(x, Math.min(y, H * 0.55), cols[Math.floor(Math.random() * cols.length)]);
+      chime([1567.98, 2093], 0.07, 0.05);
+    }
+  }
+}
+
+canvas.addEventListener("pointerdown", e => {
+  const r = canvas.getBoundingClientRect();
+  advance(e.clientX - r.left, e.clientY - r.top);
+});
+mainBtn.addEventListener("click", e => {
+  e.stopPropagation();
+  if (stage >= 5) {
+    const cols = theme().bulbs;
+    launchFirework(W * (0.2 + Math.random() * 0.6), H * (0.14 + Math.random() * 0.2),
+      cols[Math.floor(Math.random() * cols.length)]);
+    chime([1318.5, 1567.98, 2093], 0.08, 0.06);
+  } else {
+    advance(W / 2, H * 0.45);
+  }
+});
+document.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
+
+document.getElementById("themeBtn").addEventListener("click", e => {
+  e.stopPropagation();
+  themeIdx = (themeIdx + 1) % THEMES.length;
+  e.currentTarget.textContent = "🎨 " + THEMES[themeIdx].name;
+  chime([987.77, 1318.5], 0.07, 0.06);
+});
+document.getElementById("soundBtn").addEventListener("click", e => {
+  e.stopPropagation();
+  soundOn = !soundOn;
+  e.currentTarget.textContent = soundOn ? "🔔 音 ON" : "🔕 音 OFF";
+  if (soundOn) chime([1046.5], 0, 0.07);
+});
+document.getElementById("resetBtn").addEventListener("click", e => {
+  e.stopPropagation();
+  stage = 0; stageAt = performance.now();
+  customOrnaments = []; fireworks = []; sparkles = [];
+  updateUI();
+});
+
+resize();
+updateUI();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
