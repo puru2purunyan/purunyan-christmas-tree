@@ -30,6 +30,10 @@
     font-family: Georgia, "Times New Roman", serif; font-style: italic;
     font-size: clamp(34px, 9vw, 58px); letter-spacing: .02em; color: #ffe9b8;
   }
+  #message .year {
+    margin-top: 2px; font-family: Georgia, serif; font-size: clamp(15px, 4.4vw, 21px);
+    letter-spacing: .55em; text-indent: .55em; color: #ffd97a;
+  }
   #message .sub { margin-top: 6px; font-size: clamp(13px, 3.6vw, 17px); color: #fff3d6; letter-spacing: .12em; }
   #hint {
     position: absolute; top: max(16px, env(safe-area-inset-top)); left: 50%;
@@ -89,6 +93,16 @@
   }
   #effects button:active { transform: scale(.94); }
   #mainBtn.hide, #dots.hide { display: none; }
+  #ui { transition: opacity .45s ease, transform .45s ease; }
+  #ui.hidden { opacity: 0; transform: translateY(24px); pointer-events: none !important; }
+  #ui.hidden button { pointer-events: none !important; }
+  #tapHint {
+    position: absolute; left: 50%; bottom: max(22px, env(safe-area-inset-bottom));
+    transform: translateX(-50%); pointer-events: none; white-space: nowrap;
+    color: rgba(255,243,214,.92); font-size: 13px; letter-spacing: .1em;
+    text-shadow: 0 1px 8px rgba(0,0,0,.8); opacity: 0; transition: opacity .6s ease;
+  }
+  #tapHint.show { opacity: 1; }
 </style>
 </head>
 <body>
@@ -96,8 +110,10 @@
 <div id="hint">夜空を ぽちっと押してみて ✨</div>
 <div id="message">
   <div class="main">Merry Christmas</div>
+  <div class="year">— 2026 —</div>
   <div class="sub">素敵な夜になりますように</div>
 </div>
+<div id="tapHint">画面をタップするとボタンが出るよ</div>
 <div id="ui">
   <div id="dots"><span></span><span></span><span></span><span></span><span></span></div>
   <button id="mainBtn">ぽちっと押してね 🎄</button>
@@ -106,12 +122,12 @@
     <button data-fx="fireworks">🎆 花火大会</button>
     <button data-fx="stars">⭐ 星が降る</button>
     <button data-fx="gifts">🎁 プレゼントが降る</button>
-    <button data-fx="snow">❄️ 雪ふぶき</button>
   </div>
   <div id="subBtns">
     <button id="themeBtn">🎨 色を変える</button>
     <button id="soundBtn">🔔 音 ON</button>
     <button id="resetBtn">↺ 最初から</button>
+    <button id="hideBtn">ボタン非表示</button>
   </div>
 </div>
 
@@ -166,6 +182,8 @@ let santa = null;            // {born}
 let shootingStars = [];      // {x,y,vx,vy,born}
 let fallingGifts = [];       // {x,y,vy,rot,vr,box,ribbon,born}
 let snowBurstUntil = 0;
+let uiHidden = false;
+let camTX = 0, camTY = 0, camX = 0, camY = 0, camTouched = false;
 
 const LABELS = [
   "ぽちっと押してね 🎄",
@@ -209,6 +227,7 @@ for (let i = 0; i < 850; i++) {
     hue: rr(0, 1),
     tw: rr(0, Math.PI * 2),
     edge: Math.abs(off) > 0.86,
+    ang: off * Math.PI / 2,
   });
 }
 // garland spiral
@@ -225,6 +244,7 @@ for (let i = 0; i < 44; i++) {
     t, off: (rnd() * 2 - 1) * 0.88,
     r: rr(6, 11), ci: i % 5, delay: i * 0.045,
     kind: rnd() < 0.18 ? "star" : "ball",
+    z: rr(-1, 1),
   });
 }
 // stars in sky
@@ -317,7 +337,7 @@ function drawSky(now) {
   ctx.fillRect(0, 0, W, H);
 
   // moon
-  const mx = W * 0.85, my = H * 0.10, mr = Math.min(W, H) * 0.035;
+  const mx = W * 0.85 + camX * 6, my = H * 0.10 + camY * 4, mr = Math.min(W, H) * 0.035;
   const mg = ctx.createRadialGradient(mx, my, mr * 0.4, mx, my, mr * 4);
   mg.addColorStop(0, "rgba(255,244,200,.5)");
   mg.addColorStop(1, "rgba(255,244,200,0)");
@@ -334,12 +354,14 @@ function drawSky(now) {
     const a = 0.35 + 0.65 * Math.abs(Math.sin(now / 900 + s.tw));
     ctx.globalAlpha = a;
     ctx.fillStyle = "#eaf2ff";
-    ctx.beginPath(); ctx.arc(s.x * W, s.y * H, s.r, 0, 6.29); ctx.fill();
+    ctx.beginPath(); ctx.arc(s.x * W + camX * (2 + s.r * 2), s.y * H + camY * 2, s.r, 0, 6.29); ctx.fill();
   }
   ctx.globalAlpha = 1;
 }
 
 function drawCity(now) {
+  ctx.save();
+  ctx.translate(camX * 8, camY * 3);
   const base = groundY();
   // ferris wheel
   const fx = W * 0.88, fy = base - Math.min(W, H) * 0.085, fr = Math.min(W, H) * 0.082;
@@ -383,6 +405,24 @@ function drawCity(now) {
   ctx.quadraticCurveTo(W * 0.8, base + 10, W, base);
   ctx.lineTo(W, H); ctx.lineTo(0, H);
   ctx.closePath(); ctx.fill();
+  // perspective: two rows of lights leading from the tree toward the viewer
+  const pathCols = theme().bulbs;
+  for (let i = 0; i < 9; i++) {
+    const t = i / 8;
+    const y = base + 8 + Math.pow(t, 1.7) * (H - base - 14);
+    const spread = 26 + Math.pow(t, 1.6) * W * 0.34;
+    const r = 1.6 + t * 3.4;
+    for (const side of [-1, 1]) {
+      const x = W / 2 + side * spread;
+      ctx.globalAlpha = 0.35 + 0.5 * Math.abs(Math.sin(now / 600 + i * 1.3 + side));
+      ctx.fillStyle = pathCols[(i + (side > 0 ? 2 : 0)) % pathCols.length];
+      ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 9;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 6.29); ctx.fill();
+    }
+  }
+  ctx.shadowBlur = 0;
+  ctx.globalAlpha = 1;
+  ctx.restore();
 }
 
 function drawTreeBody(g, alpha) {
@@ -394,6 +434,9 @@ function drawTreeBody(g, alpha) {
   const tw = g.treeW * 0.09;
   ctx.fillRect(g.cx - tw / 2, g.bottom - 4, tw, g.ground - g.bottom + 6);
   // layered tiers, bottom first
+  ctx.shadowColor = "rgba(0,0,0,.38)";
+  ctx.shadowBlur = 9;
+  ctx.shadowOffsetY = 7;
   const tiers = 6;
   for (let i = tiers - 1; i >= 0; i--) {
     const t0 = i / tiers, t1 = (i + 1.55) / tiers;
@@ -418,14 +461,31 @@ function drawTreeBody(g, alpha) {
     ctx.quadraticCurveTo(g.cx - hw * 0.55, y0 + (y1 - y0) * 0.55, g.cx, y0 - g.treeH * 0.02);
     ctx.fill();
   }
+  ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  // cylindrical shading: dark edges, lit belly slightly left of centre
+  const shade = ctx.createLinearGradient(g.cx - g.treeW / 2, 0, g.cx + g.treeW / 2, 0);
+  shade.addColorStop(0, "rgba(2,20,12,.62)");
+  shade.addColorStop(0.34, "rgba(255,255,235,.10)");
+  shade.addColorStop(0.52, "rgba(255,255,255,0)");
+  shade.addColorStop(1, "rgba(2,16,10,.66)");
+  ctx.fillStyle = shade;
+  ctx.beginPath();
+  ctx.moveTo(g.cx, g.top - g.treeH * 0.02);
+  ctx.quadraticCurveTo(g.cx + g.treeW * 0.30, g.top + g.treeH * 0.55, g.cx + g.treeW / 2, g.bottom);
+  ctx.quadraticCurveTo(g.cx, g.bottom + g.treeH * 0.035, g.cx - g.treeW / 2, g.bottom);
+  ctx.quadraticCurveTo(g.cx - g.treeW * 0.30, g.top + g.treeH * 0.55, g.cx, g.top - g.treeH * 0.02);
+  ctx.fill();
   ctx.restore();
 }
 
 function drawTreeParticles(g, now, morph) {
-  // morph: 0 = just exploded, 1 = settled into tree shape
+  // morph: 0 = just exploded, 1 = settled into tree shape.
+  // Particles slowly orbit the cone axis, so the tree reads as 3D.
   const ex = g.cx, ey = g.top + g.treeH * 0.34;
+  const rot = now / (stage >= 5 ? 11000 : 17000);
   for (const p of treeParts) {
-    const tx = g.cx + p.off * halfWAt(g, p.t);
+    const depth = Math.cos(p.ang + rot);           // 1 = front, -1 = back
+    const tx = g.cx + Math.sin(p.ang + rot) * halfWAt(g, p.t);
     const ty = g.top + p.t * g.treeH;
     const lp = clamp01((morph - p.delay * 0.4) / 0.6);
     const e = easeOut(lp);
@@ -435,17 +495,18 @@ function drawTreeParticles(g, now, morph) {
     const by = ey + (ty - ey) * (1 + burst) - burst * 26;
     const x = lerp(ex, bx, e) + Math.sin(now / 1400 + p.tw) * (stage >= 5 ? 1.2 : 0.4) * e;
     const y = lerp(ey, by, e);
-    const twinkle = 0.65 + 0.35 * Math.sin(now / 420 + p.tw * 3);
+    const twinkle = (0.65 + 0.35 * Math.sin(now / 420 + p.tw * 3)) * (0.38 + 0.62 * Math.max(depth, 0));
     if (p.edge) ctx.fillStyle = `rgba(255,217,122,${0.85 * twinkle})`;
     else if (p.hue < 0.12) ctx.fillStyle = `rgba(168,236,255,${0.8 * twinkle})`;
     else ctx.fillStyle = `rgba(${40 + p.hue * 50},${170 + p.hue * 60},${95 + p.hue * 40},${0.9 * twinkle})`;
-    ctx.beginPath(); ctx.arc(x, y, p.size * (0.7 + 0.5 * e), 0, 6.29); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, p.size * (0.7 + 0.5 * e) * (0.72 + 0.45 * Math.max(depth, 0)), 0, 6.29); ctx.fill();
   }
 }
 
 function drawGarland(g, now, progress) {
   if (progress <= 0) return;
   const cols = theme().bulbs;
+  const spin = now / 9000;
   // gold string
   ctx.strokeStyle = "rgba(255,217,122,.75)";
   ctx.lineWidth = 1.6;
@@ -454,8 +515,9 @@ function drawGarland(g, now, progress) {
   for (const pt of garland) {
     if (pt.t > progress) break;
     const hw = halfWAt(g, pt.t) * 0.94;
-    const x = g.cx + Math.cos(pt.ang) * hw;
-    const y = g.top + pt.t * g.treeH + Math.sin(pt.ang) * g.treeH * 0.012;
+    const a = pt.ang + spin;
+    const x = g.cx + Math.cos(a) * hw;
+    const y = g.top + pt.t * g.treeH + Math.sin(a) * g.treeH * 0.016;
     if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
   }
   ctx.stroke();
@@ -464,18 +526,20 @@ function drawGarland(g, now, progress) {
     const pt = garland[i];
     if (pt.t > progress) break;
     const hw = halfWAt(g, pt.t) * 0.94;
-    const x = g.cx + Math.cos(pt.ang) * hw;
-    const y = g.top + pt.t * g.treeH + Math.sin(pt.ang) * g.treeH * 0.012;
+    const a = pt.ang + spin;
+    const depth = Math.sin(a);                     // 1 = front of tree
+    const x = g.cx + Math.cos(a) * hw;
+    const y = g.top + pt.t * g.treeH + depth * g.treeH * 0.016;
     const chase = stage >= 5 ? 0.55 + 0.45 * Math.sin(now / 260 - pt.t * 22) : 0.75 + 0.25 * Math.sin(now / 500 + i);
-    const r = 3.4 * chase + 1.2;
+    const r = (3.4 * chase + 1.2) * (0.62 + 0.5 * (depth + 1) / 2);
     const col = cols[(i / 4) % cols.length | 0];
     const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 3.4);
     glow.addColorStop(0, col);
     glow.addColorStop(1, "rgba(255,255,255,0)");
-    ctx.globalAlpha = 0.5 * chase;
+    ctx.globalAlpha = 0.5 * chase * (0.35 + 0.65 * (depth + 1) / 2);
     ctx.fillStyle = glow;
     ctx.beginPath(); ctx.arc(x, y, r * 3.4, 0, 6.29); ctx.fill();
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = 0.45 + 0.55 * (depth + 1) / 2;
     ctx.fillStyle = col;
     ctx.beginPath(); ctx.arc(x, y, r * 0.62, 0, 6.29); ctx.fill();
     ctx.fillStyle = "rgba(255,255,255,.9)";
@@ -524,7 +588,10 @@ function drawOrnaments(g, now, elapsed) {
     const sway = Math.sin(now / 900 + o.t * 20) * 1.5;
     const x = g.cx + o.off * halfWAt(g, o.t) + sway;
     const y = g.top + o.t * g.treeH;
-    drawBauble(x, y, o.r * easeBack(p), cols[o.ci], o.kind);
+    ctx.save();
+    ctx.globalAlpha = 0.72 + 0.28 * (o.z + 1) / 2;
+    drawBauble(x + o.z * 3, y, o.r * easeBack(p) * (0.84 + 0.3 * (o.z + 1) / 2), cols[o.ci], o.kind);
+    ctx.restore();
   }
   for (const o of customOrnaments) {
     const p = clamp01((now - o.born) / 450);
@@ -582,6 +649,8 @@ function drawGift(x, y, w, h, box, ribbon, p) {
   const yy = y + (1 - easeOut(p)) * 26;
   ctx.save();
   ctx.globalAlpha = p;
+  ctx.fillStyle = "rgba(70,100,150,.35)";
+  ctx.beginPath(); ctx.ellipse(x, yy + 3, w * 0.62, Math.max(3, h * 0.09), 0, 0, 6.29); ctx.fill();
   ctx.fillStyle = box;
   ctx.beginPath(); ctx.roundRect(x - w / 2, yy - h, w, h, 4); ctx.fill();
   ctx.fillStyle = ribbon;
@@ -678,7 +747,7 @@ function drawSnow(now, dt) {
     const s = snow[i];
     s.y += s.sp * dt * (now < snowBurstUntil ? 2.6 : 1);
     if (s.y > 1.02) { s.y = -0.02; s.x = Math.random(); }
-    const x = (s.x + Math.sin(now / 1600 + s.ph) * 0.012) * W;
+    const x = (s.x + Math.sin(now / 1600 + s.ph) * 0.012) * W + camX * s.r * 7;
     ctx.globalAlpha = 0.35 + s.r * 0.2;
     ctx.beginPath(); ctx.arc(x, s.y * H, s.r, 0, 6.29); ctx.fill();
   }
@@ -941,9 +1010,6 @@ function runEffect(kind) {
       }), i * 220);
     }
     chime([783.99, 987.77, 1174.66, 1567.98], 0.11, 0.07);
-  } else if (kind === "snow") {
-    snowBurstUntil = now + 6000;
-    chime([1567.98, 1318.5, 1046.5], 0.18, 0.05);
   }
 }
 
@@ -952,11 +1018,29 @@ let lastNow = performance.now();
 function frame(now) {
   const dt = Math.min((now - lastNow) / 1000, 0.05);
   lastNow = now;
-  const g = treeGeom();
+  const baseGeom = treeGeom();
   const elapsed = (now - stageAt) / 1000;
+  // gentle camera: follows pointer, drifts on its own until touched
+  if (!camTouched && !reduced) {
+    camTX = Math.sin(now / 5200) * 0.35;
+    camTY = Math.cos(now / 7100) * 0.2;
+  }
+  camX += (camTX - camX) * 0.045;
+  camY += (camTY - camY) * 0.045;
+  const g = { ...baseGeom,
+    cx: baseGeom.cx + camX * 15,
+    top: baseGeom.top + camY * 7,
+    bottom: baseGeom.bottom + camY * 7 };
 
   drawSky(now);
   drawCity(now);
+  if (stage >= 1) {
+    // soft shadow the tree casts on the snow
+    ctx.fillStyle = "rgba(60,90,140,.38)";
+    ctx.beginPath();
+    ctx.ellipse(g.cx + 8, g.ground + 8, g.treeW * 0.52, 13, 0, 0, 6.29);
+    ctx.fill();
+  }
 
   if (stage >= 1) {
     const morph = stage === 1 ? clamp01((elapsed - 0.85) / 1.5) : 1;
@@ -983,6 +1067,12 @@ function frame(now) {
   drawFireworks(now);
   drawSparkles(now);
   drawSnow(now, dt);
+  // vignette for depth
+  const vg = ctx.createRadialGradient(W / 2, H * 0.46, Math.min(W, H) * 0.42, W / 2, H * 0.52, Math.max(W, H) * 0.78);
+  vg.addColorStop(0, "rgba(0,0,10,0)");
+  vg.addColorStop(1, "rgba(0,0,12,.42)");
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, W, H);
 
   requestAnimationFrame(frame);
 }
@@ -1040,7 +1130,28 @@ function advance(x, y) {
 
 canvas.addEventListener("pointerdown", e => {
   const r = canvas.getBoundingClientRect();
+  if (uiHidden) { setUiHidden(false); return; }
   advance(e.clientX - r.left, e.clientY - r.top);
+});
+canvas.addEventListener("pointermove", e => {
+  const r = canvas.getBoundingClientRect();
+  camTouched = true;
+  camTX = ((e.clientX - r.left) / Math.max(r.width, 1)) * 2 - 1;
+  camTY = ((e.clientY - r.top) / Math.max(r.height, 1)) * 2 - 1;
+});
+let tapHintTimer = 0;
+function setUiHidden(hide) {
+  uiHidden = hide;
+  document.getElementById("ui").classList.toggle("hidden", hide);
+  hintEl.classList.toggle("hide", hide || stage >= 5);
+  const th = document.getElementById("tapHint");
+  th.classList.toggle("show", hide);
+  clearTimeout(tapHintTimer);
+  if (hide) tapHintTimer = setTimeout(() => th.classList.remove("show"), 2600);
+}
+document.getElementById("hideBtn").addEventListener("click", e => {
+  e.stopPropagation();
+  setUiHidden(true);
 });
 mainBtn.addEventListener("click", e => {
   e.stopPropagation();
